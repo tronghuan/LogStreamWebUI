@@ -1,45 +1,63 @@
 <script setup>
-import { ref, onMounted, onUnmounted } from 'vue'
-const logs = ref([])
-let socket
+import { ref, onMounted, onUnmounted, nextTick } from 'vue';
+
+const logs = ref([]);
+let socket = null;
+
+// Tham chiếu tới container
+const logContainer = ref(null);
+
+const scrollToBottom = async () => {
+  // Đợi Vue render xong
+  await nextTick();
+  if (logContainer.value) {
+    logContainer.value.scrollTop = logContainer.value.scrollHeight;
+  }
+};
 
 onMounted(() => {
-  socket = new WebSocket("ws://localhost:8000/ws/logs")
-  socket.onmessage = (e) => {
-    try {
-      const row = JSON.parse(e.data)   // {ts, level, msg}
-      logs.value.push(row)
-    } catch {
-      // fallback nếu backend gửi plain text
-      logs.value.push({ ts: new Date().toISOString(), level: 'INFO', msg: e.data })
-    }
-  }
-})
+  socket = new WebSocket("ws://localhost:8000/ws/logs");
 
-onUnmounted(() => socket?.close())
+  socket.onmessage = async (event) => {
+    logs.value.push(event.data);
+    await scrollToBottom(); // tự động cuộn xuống cuối
+  };
+
+  socket.onclose = () => {
+    console.log("WebSocket closed");
+  };
+});
+
+onUnmounted(() => {
+  if (socket) socket.close();
+});
 </script>
 
 <template>
-  <div class="log-container">
-    <div v-for="(row, i) in logs" :key="i" class="log-line">
-      <!-- dùng v-text để không render HTML, emoji vẫn hiển thị -->
-      <span class="ts" v-text="row.ts" /> 
-      <span class="level" v-text="row.level" />
-      <span class="msg" v-text="row.msg" />
+  <div>
+    <h2>Real-time Logs</h2>
+    <div
+      ref="logContainer"
+      class="log-container"
+    >
+      <div v-for="(log, index) in logs" :key="index" class="log-line">
+        {{ log }}
+      </div>
     </div>
   </div>
 </template>
 
 <style>
-.log-container { background:#000; color:#eee; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace, "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji"; 
-                 padding:10px; max-height:60vh; overflow:auto; }
-.log-line { white-space: pre-wrap; word-break: break-word; }
-.level { margin: 0 8px; }
+.log-container {
+  background: #000;
+  color: #0f0;
+  padding: 10px;
+  font-family: monospace, "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji";
+  max-height: 400px;
+  overflow-y: auto;
+  border: 1px solid #444;
+}
+.log-line {
+  white-space: pre-wrap;
+}
 </style>
-<!--
-  LogViewer.vue
-  Component hiển thị log từ WebSocket
-  - Kết nối WebSocket tới backend (ws://localhost:8000/ws/logs)
-  - Nhận log dạng JSON {ts, level, msg} hoặc plain text
-  - Hiển thị log trong khung cuộn với định dạng đơn giản
--->
